@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-11-29a';
+const APP_VERSION='2026-11-29b';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -238,6 +238,34 @@ function entriesFor(exId,gym){ // finished entries, newest first
 }
 const TIMED=new Set(['prancha']);
 const isTimed=id=>TIMED.has(id)||!!(S.cfg.customEx||{})[id]?.timed;
+/* reps target for a specific load: last ordinária/choque done with that same load */
+function repsForLoad(ex,gym,date,wt,kg,unit){
+  if(kg==null) return null; const u=unit||'kg', isRef=e=>['ordinaria','ordinaria2','choque'].includes(e.wt);
+  const same=x=>x.kg===kg&&(x.u||'kg')===u&&x.r!=null&&x.r>0;
+  const pick=list=>list.find(e=>isRef(e)&&e.sets.some(same))||list.find(e=>e.sets.some(same));
+  const before=e=>!e.mr&&e.date<date;
+  const free=/halt|martelo|barra_fixa|concentrada/.test(ex); // dumbbells weigh the same in any gym
+  let e=pick(entriesFor(ex,free?null:gym).filter(before)), other=!!e&&e.gym!==gym;
+  if(!e){ e=pick(entriesFor(ex,null).filter(before)); other=!!e }
+  const down=wt==='estabilizadora'||wt==='deload';
+  if(e){ const rr=e.sets.filter(same).map(x=>x.r); const base=isRef(e)?rr:rr.map(r=>r+2);
+    return {reps:base.map(r=>down?Math.max(1,r-2):r+1), base:rr, e, other, est:false} }
+  // never used this load: estimate from the last ordinária/choque top set (Epley)
+  const any=entriesFor(ex,gym).filter(before).find(isRef)||entriesFor(ex,null).filter(before).find(isRef);
+  if(!any) return null; const top=workSets(any.sets).filter(x=>(x.u||'kg')===u); if(!top.length||!top[0].kg) return null;
+  const e1=top[0].kg*(1+top[0].r/30), est=Math.max(1,Math.round(30*(e1/kg-1)));
+  return {reps:[down?Math.max(1,est-2):est], base:null, e:any, other:false, est:true}
+}
+function loadHint(i){ const d=S.draft; if(!d) return ''; const e=d.exs[i]; if(isTimed(e.ex)) return '';
+  const kgs=[...new Set(e.sets.map(x=>x.kg).filter(x=>x!=null))]; if(!kgs.length) return '';
+  return kgs.map(k=>{ const r=repsForLoad(e.ex,e.gym||d.gym,d.date,d.wt,k,e.unit==='lbs'?'lbs':'kg'); const u=e.unit==='lbs'?' lb':' kg';
+    if(!r) return `Com ${f1(k)}${u}: sem histórico com essa carga.`;
+    if(r.est) return `Com ${f1(k)}${u}: nunca usada; estimativa ${r.reps[0]} reps (pela ${TYPES[r.e.wt].toLowerCase()} de ${fmtD(r.e.date)}).`;
+    return `Com ${f1(k)}${u}: ${TYPES[r.e.wt].toLowerCase()} ${fmtD(r.e.date)}${r.other?' ('+esc(gymName(r.e.gym))+')':''} fez ${r.base.join('-')} → meta <b>${r.reps.join('-')}</b>`; }).join('<br>') }
+function applyLoadTargets(i,v){ const d=S.draft, e=d.exs[i]; if(isTimed(e.ex)) return; const cache={};
+  e.sets.forEach((x,j)=>{ if(x.kg==null) return; const r=cache[x.kg]||(cache[x.kg]=repsForLoad(e.ex,e.gym||d.gym,d.date,d.wt,x.kg,e.unit==='lbs'?'lbs':'kg')); if(!r) return;
+    const t=r.reps[Math.min(j,r.reps.length-1)]; x.t=t; const inp=(v||document).querySelector('#r-'+i+'-'+j); if(inp) inp.placeholder=t??'' });
+  const h=(v||document).querySelector('#lh-'+i); if(h) h.innerHTML=loadHint(i) }
 function workSets(sets){ // the heaviest load's sets
   const loads=sets.filter(x=>x.kg!=null&&x.r!=null); if(!loads.length) return sets.filter(x=>x.r!=null);
   const top=Math.max(...loads.map(x=>x.kg)); return loads.filter(x=>x.kg===top);
@@ -553,7 +581,7 @@ function editorCard(e,i,d){
   const alts=S.swap===i?`<div class="alts"><div class="label">Trocar por (mesmo grupo: ${esc(exGroup(e.ex))})</div>${allEx().filter(x=>x.group===exGroup(e.ex)&&x.id!==e.ex).map(x=>`<button data-swapto="${x.id}" data-i="${i}">${esc(x.name)}${entriesFor(x.id,d.gym).length?' <span class="tiny muted">· histórico na '+esc(gymName(d.gym))+'</span>':''}</button>`).join('')}<button data-swapcancel="1">Cancelar</button></div>`:'';
   return `<div class="card ex" data-ex="${i}"><div class="exhead"><div><div class="exname">${esc(exName(e.ex))}${e.plan?.pf?'<span class="badge pf">Ponto fraco</span>':''}</div><div class="small muted">${e.plan?(isTimed(e.ex)?e.plan.sets+(e.plan.sets>1?' séries':' série')+' · tempo':e.plan.sets+' × '+esc(e.plan.reps)):''}</div></div>
   <div class="row"><button class="btn sm ghost" data-swap="${i}">Trocar</button>${isTimed(e.ex)?'':`<button class="btn sm ghost" data-unit="${i}" title="Unidade">${u}</button>`}</div></div>
-  ${alts}${targetHTML(tg)}
+  ${alts}${targetHTML(tg)}${isTimed(e.ex)?'':`<div class="small" id="lh-${i}" style="margin:-4px 0 8px;color:var(--accent,#1f4fd8)">${loadHint(i)}</div>`}
   ${n?`<div class="tip"><span class="label">Dica de ${fmtD(n.date)}</span>${esc(n.note)}</div>`:''}
   ${isTimed(e.ex)?`<table class="sets"><thead><tr><th>Série</th><th>Tempo (min)</th><th>Feito</th></tr></thead><tbody>${e.sets.map((s,j)=>`<tr class="${s.done?'done':''}"><td>${j+1}</td><td><input id="r-${i}-${j}" inputmode="decimal" data-r="${i}-${j}" value="${s.r??''}" placeholder="${s.t!=null?f1(s.t):'1,5'}"></td><td><button class="chk ${s.done?'on':''}" data-done="${i}-${j}" aria-label="Série feita">✓</button></td></tr>`).join('')}</tbody></table>`:`<table class="sets"><thead><tr><th>Série</th><th>Carga (${u})</th><th>Reps</th><th>Feito</th></tr></thead><tbody>
   ${e.sets.map((s,j)=>`<tr class="${s.done?'done':''}"><td>${j+1}</td><td><input id="kg-${i}-${j}" inputmode="decimal" data-kg="${i}-${j}" value="${s.kg??''}" placeholder="${tg.kg??''}"></td><td><input id="r-${i}-${j}" inputmode="decimal" data-r="${i}-${j}" value="${s.r??''}" placeholder="${s.t??''}"></td><td><button class="chk ${s.done?'on':''}" data-done="${i}-${j}" aria-label="Série feita">✓</button></td></tr>`).join('')}
@@ -572,7 +600,7 @@ function exPicker(mode){
 }
 function bindEditor(v){
   const d=S.draft;
-  v.querySelectorAll('[data-kg]').forEach(inp=>inp.oninput=()=>{const [i,j]=inp.dataset.kg.split('-').map(Number);d.exs[i].sets[j].kg=num(inp.value);queueDraftSave()});
+  v.querySelectorAll('[data-kg]').forEach(inp=>inp.oninput=()=>{const [i,j]=inp.dataset.kg.split('-').map(Number);d.exs[i].sets[j].kg=num(inp.value);applyLoadTargets(i,v);queueDraftSave()});
   v.querySelectorAll('[data-r]').forEach(inp=>inp.oninput=()=>{const [i,j]=inp.dataset.r.split('-').map(Number);d.exs[i].sets[j].r=num(inp.value);queueDraftSave()});
   v.querySelectorAll('[data-note]').forEach(t=>t.oninput=()=>{d.exs[+t.dataset.note].note=t.value;queueDraftSave()});
   v.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const [i,j]=b.dataset.done.split('-').map(Number);const s=d.exs[i].sets[j];
