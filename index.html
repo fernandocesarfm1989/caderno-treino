@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-11-27b';
+const APP_VERSION='2026-11-29a';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -248,8 +248,9 @@ function computeTarget(item,gym,date,wtOverride){
   const ex=item.ex, wt=wtOverride||weekType(date), thisMon=monday(date);
   const [lo,hi]=rangeOf(item);
   const isRef=e=>['ordinaria','ordinaria2','choque'].includes(e.wt);
-  let hist=entriesFor(ex,gym).filter(e=>!e.mr&&monday(e.date)<thisMon), other=false;
-  const histAll=entriesFor(ex,null).filter(e=>!e.mr&&monday(e.date)<thisMon);
+  const ovr=wt!==weekType(date), before=e=>!e.mr&&(ovr?e.date<date:monday(e.date)<thisMon);
+  let hist=entriesFor(ex,gym).filter(before), other=false;
+  const histAll=entriesFor(ex,null).filter(before);
   const refSame=hist.find(isRef)||hist[0]||null, refAll=histAll.find(isRef)||histAll[0]||null;
   // use this gym's history only if it is recent; otherwise the latest work anywhere is the better base
   if(!refSame || (refAll && refAll.gym!==gym && (parseD(refAll.date)-parseD((entriesFor(ex,gym)[0]||refSame).date))>21*864e5)){ hist=histAll; other=!!refAll&&refAll.gym!==gym }
@@ -371,13 +372,13 @@ function pickDay(){const dow=new Date().getDay();const pr=program();const k=Obje
   const last=sessionsCached().find(s=>s.day&&s.finished!==false); const keys=Object.keys(pr); if(last){const i=keys.indexOf(last.day);return keys[(i+1)%keys.length]} return keys[0]}
 function viewHoje(v){
   if(S.draft) return viewEditor(v);
-  const t=todayISO(), wt=weekType(t);
+  const t=todayISO(), autoWt=weekType(t); if(S.pendWt&&S.pendWt.d!==t) S.pendWt=null; const wt=S.pendWt?S.pendWt.wt:autoWt;
   let gym=ls.get('gym','24h'); if(!gyms().some(g=>g.id===gym)) gym=(gyms()[0]||{id:'24h'}).id; let day=S.pendDay||pickDay(); if(!program()[day]) day=Object.keys(program())[0]; const pr=program()[day]||{items:[]};
   const wd=weightDays();
   const wb=wd[t]?'':`<div class="banner"><div><div class="label">Peso em jejum</div><div class="small">Ainda sem registro hoje</div></div><a class="btn sm primary" href="#peso">Registrar</a></div>`;
   const bb=S.loaded&&backupDue()?`<div class="banner"><div><div class="label">Backup da semana</div><div class="small">${S.cfg.lastBackup?'Último: '+fmtD(S.cfg.lastBackup):'Nenhum backup ainda'}. Salve em iCloud Drive › Treino.</div></div><button class="btn sm primary" id="bkp">Fazer backup</button></div>`:'';
   let h=`<div class="stack">${wb}${bb}
-  <div class="card stack"><div><div class="label">Semana</div><div class="row" style="margin-top:4px"><span class="pill t-${wt}"><span class="plate t-${wt}"></span>${TYPES[wt]}</span><span class="small muted">${esc(TYPE_RULE[wt])}</span></div></div>
+  <div class="card stack"><div><div class="row between"><div class="label">Tipo do treino de hoje</div>${wt!==autoWt?`<span class="tiny muted">a semana é ${TYPES[autoWt].toLowerCase()}</span>`:''}</div><div class="seg" id="wtseg" style="margin-top:6px;display:grid;grid-template-columns:1fr 1fr">${['ordinaria','choque','estabilizadora','deload'].map(k=>`<button data-wt="${k}" class="${(wt==='ordinaria2'?'ordinaria':wt)===k?'on':''}"><span class="plate t-${k}"></span>${TYPES[k]}</button>`).join('')}</div><div class="small muted" style="margin-top:6px">${esc(TYPE_RULE[wt])}${wt!==autoWt?' · Só muda este treino, o ciclo das semanas continua igual.':''}</div></div>
   <div><div class="label">Academia de hoje</div><select id="gymsel" style="width:100%;margin-top:6px">${gyms().map(g=>`<option value="${g.id}" ${g.id===gym?'selected':''}>${esc(g.name)}</option>`).join('')}</select></div>
   <div><div class="row between"><div class="label">Treino de hoje</div><a class="tiny" href="#ajustes" id="editprog">Editar treinos</a></div><div class="seg" id="dayseg" style="margin-top:6px">${Object.entries(program()).map(([k,p])=>`<button data-day="${k}" class="${k===day?'on':''}">${esc(p.name.split('·')[0].trim())}</button>`).join('')}</div></div>
   <button class="btn primary" id="start">Começar ${esc(pr.name)}</button></div>
@@ -388,7 +389,8 @@ function viewHoje(v){
   $('#gymsel').onchange=e=>{ls.set('gym',e.target.value);route()};
   $('#editprog').onclick=()=>{S.focusProg=true};
   v.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{S.pendDay=b.dataset.day;route()});
-  $('#start').onclick=()=>startSession(day,gym);
+  v.querySelectorAll('[data-wt]').forEach(b=>b.onclick=()=>{const k=b.dataset.wt;S.pendWt=(k===autoWt||(k==='ordinaria'&&autoWt==='ordinaria2'))?null:{d:t,wt:k};route()});
+  $('#start').onclick=()=>{startSession(day,gym,wt);S.pendWt=null};
   const bk=$('#bkp'); if(bk) bk.onclick=doExport;
   bindCardio(v);
 }
@@ -529,8 +531,8 @@ function newExEntry(it,gym,date,wt){
   const tg=computeTarget(it,gym,date,wt);
   return {ex:it.ex,plan:{sets:tg.sets,reps:it.reps,pf:!!it.pf},unit:tg.unit,note:'',sets:Array.from({length:tg.sets},(_,i)=>({kg:tg.kg,r:null,t:tg.reps[i]??null,done:false}))};
 }
-function startSession(day,gym){
-  const t=todayISO(), wt=weekType(t), pr=program()[day];
+function startSession(day,gym,wtSel){
+  const t=todayISO(), wt=wtSel||weekType(t), pr=program()[day];
   S.draft={id:'s'+Date.now(),date:t,day,gym,wt,finished:false,startedAt:new Date().toTimeString().slice(0,5),exs:pr.items.map(it=>newExEntry(it,gym,t,wt))};
   saveDraftNow(); route();
 }
@@ -538,7 +540,7 @@ function viewEditor(v){
   S.editing=true; const d=S.draft; const isEdit=!!d.editOf;
   let h=`<div class="stack"><div class="card"><div class="row between"><div><div class="label">${isEdit?'Editando treino':'Treino em andamento'}</div><h3>${esc((program()[d.day]||{name:d.day||'Treino'}).name)}</h3><div class="small muted">${fmtDL(d.date)} · <span class="plate t-${d.wt}"></span>${TYPES[d.wt]}</div></div></div>
   <div class="cgrid" style="margin-top:10px"><label>Academia<select id="edgym">${gyms().concat(gyms().some(g=>g.id===d.gym)?[]:[{id:d.gym,name:gymName(d.gym)}]).map(g=>`<option value="${g.id}" ${g.id===d.gym?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>
-  ${isEdit?`<label>Data<input type="date" id="eddate" value="${d.date}" max="${todayISO()}"></label><label>Semana<select id="edwt">${CYCLE.filter(k=>k!=='ordinaria2').map(k=>`<option value="${k}" ${k===(d.wt==='ordinaria2'?'ordinaria':d.wt)?'selected':''}>${TYPES[k]}</option>`).join('')}</select></label>`:''}<label>Treino<select id="edday">${Object.entries(program()).map(([k,p])=>`<option value="${k}" ${k===d.day?'selected':''}>${esc(p.name)}</option>`).join('')}${program()[d.day]?'':`<option selected value="${esc(d.day||'')}">${esc(d.day||'Outro')}</option>`}</select></label></div></div>`;
+  ${isEdit?`<label>Data<input type="date" id="eddate" value="${d.date}" max="${todayISO()}"></label>`:''}<label>Tipo<select id="edwt">${CYCLE.filter(k=>k!=='ordinaria2').map(k=>`<option value="${k}" ${k===(d.wt==='ordinaria2'?'ordinaria':d.wt)?'selected':''}>${TYPES[k]}</option>`).join('')}</select></label><label>Treino<select id="edday">${Object.entries(program()).map(([k,p])=>`<option value="${k}" ${k===d.day?'selected':''}>${esc(p.name)}</option>`).join('')}${program()[d.day]?'':`<option selected value="${esc(d.day||'')}">${esc(d.day||'Outro')}</option>`}</select></label></div></div>`;
   d.exs.forEach((e,i)=>{h+=editorCard(e,i,d)});
   h+=`<div class="card stack"><button class="btn" id="addex">+ Adicionar exercício</button>${S.addOpen?exPicker('add'):''}</div>
   <button class="btn primary" id="finish">${isEdit?'Salvar alterações':'Finalizar treino'}</button>
@@ -588,7 +590,9 @@ function bindEditor(v){
     d.exs=d.exs.map(e=>untouched(e)?{...newExEntry({ex:e.ex,sets:e.plan?.sets||e.sets.length,reps:e.plan?.reps||'6~10',pf:e.plan?.pf},d.gym,d.date,d.wt),note:e.note||''}:e);
     queueDraftSave(); route(); toast('Metas recalculadas para '+gymName(d.gym)) };
   const edd=$('#eddate'); if(edd) edd.onchange=()=>{ if(edd.value){d.date=edd.value; d.wt=weekType(d.date); queueDraftSave(); route()} };
-  const ewt=$('#edwt'); if(ewt) ewt.onchange=()=>{ d.wt=ewt.value; queueDraftSave() };
+  const ewt=$('#edwt'); if(ewt) ewt.onchange=()=>{ d.wt=ewt.value;
+    if(!d.editOf) d.exs=d.exs.map(e=>untouched(e)?{...newExEntry({ex:e.ex,sets:e.plan?.sets||e.sets.length,reps:e.plan?.reps||'6~10',pf:e.plan?.pf},d.gym,d.date,d.wt),note:e.note||''}:e);
+    queueDraftSave(); route(); if(!d.editOf) toast('Metas recalculadas para '+TYPES[d.wt].toLowerCase()) };
   const ed=$('#edday'); if(ed) ed.onchange=()=>{ const pr=program()[ed.value]; if(!pr) return; d.day=ed.value;
     const kept=d.exs.filter(e=>!untouched(e)); const have=new Set(kept.map(e=>e.ex));
     d.exs=kept.concat(pr.items.filter(it=>!have.has(it.ex)).map(it=>newExEntry(it,d.gym,d.date,d.wt)));
