@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-11-29b';
+const APP_VERSION='2026-11-29d';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -239,11 +239,11 @@ function entriesFor(exId,gym){ // finished entries, newest first
 const TIMED=new Set(['prancha']);
 const isTimed=id=>TIMED.has(id)||!!(S.cfg.customEx||{})[id]?.timed;
 /* reps target for a specific load: last ordinária/choque done with that same load */
-function repsForLoad(ex,gym,date,wt,kg,unit){
+function repsForLoad(ex,gym,date,wt,kg,unit,skipSid){
   if(kg==null) return null; const u=unit||'kg', isRef=e=>['ordinaria','ordinaria2','choque'].includes(e.wt);
   const same=x=>x.kg===kg&&(x.u||'kg')===u&&x.r!=null&&x.r>0;
   const pick=list=>list.find(e=>isRef(e)&&e.sets.some(same))||list.find(e=>e.sets.some(same));
-  const before=e=>!e.mr&&e.date<date;
+  const before=e=>!e.mr&&monday(e.date)<monday(date)&&e.sid!==skipSid; // only earlier microcycles count
   const free=/halt|martelo|barra_fixa|concentrada/.test(ex); // dumbbells weigh the same in any gym
   let e=pick(entriesFor(ex,free?null:gym).filter(before)), other=!!e&&e.gym!==gym;
   if(!e){ e=pick(entriesFor(ex,null).filter(before)); other=!!e }
@@ -258,12 +258,12 @@ function repsForLoad(ex,gym,date,wt,kg,unit){
 }
 function loadHint(i){ const d=S.draft; if(!d) return ''; const e=d.exs[i]; if(isTimed(e.ex)) return '';
   const kgs=[...new Set(e.sets.map(x=>x.kg).filter(x=>x!=null))]; if(!kgs.length) return '';
-  return kgs.map(k=>{ const r=repsForLoad(e.ex,e.gym||d.gym,d.date,d.wt,k,e.unit==='lbs'?'lbs':'kg'); const u=e.unit==='lbs'?' lb':' kg';
+  return kgs.map(k=>{ const r=repsForLoad(e.ex,e.gym||d.gym,d.date,d.wt,k,e.unit==='lbs'?'lbs':'kg',d.editOf); const u=e.unit==='lbs'?' lb':' kg';
     if(!r) return `Com ${f1(k)}${u}: sem histórico com essa carga.`;
     if(r.est) return `Com ${f1(k)}${u}: nunca usada; estimativa ${r.reps[0]} reps (pela ${TYPES[r.e.wt].toLowerCase()} de ${fmtD(r.e.date)}).`;
     return `Com ${f1(k)}${u}: ${TYPES[r.e.wt].toLowerCase()} ${fmtD(r.e.date)}${r.other?' ('+esc(gymName(r.e.gym))+')':''} fez ${r.base.join('-')} → meta <b>${r.reps.join('-')}</b>`; }).join('<br>') }
 function applyLoadTargets(i,v){ const d=S.draft, e=d.exs[i]; if(isTimed(e.ex)) return; const cache={};
-  e.sets.forEach((x,j)=>{ if(x.kg==null) return; const r=cache[x.kg]||(cache[x.kg]=repsForLoad(e.ex,e.gym||d.gym,d.date,d.wt,x.kg,e.unit==='lbs'?'lbs':'kg')); if(!r) return;
+  e.sets.forEach((x,j)=>{ if(x.kg==null) return; const r=cache[x.kg]||(cache[x.kg]=repsForLoad(e.ex,e.gym||d.gym,d.date,d.wt,x.kg,e.unit==='lbs'?'lbs':'kg',d.editOf)); if(!r) return;
     const t=r.reps[Math.min(j,r.reps.length-1)]; x.t=t; const inp=(v||document).querySelector('#r-'+i+'-'+j); if(inp) inp.placeholder=t??'' });
   const h=(v||document).querySelector('#lh-'+i); if(h) h.innerHTML=loadHint(i) }
 function workSets(sets){ // the heaviest load's sets
@@ -276,7 +276,7 @@ function computeTarget(item,gym,date,wtOverride){
   const ex=item.ex, wt=wtOverride||weekType(date), thisMon=monday(date);
   const [lo,hi]=rangeOf(item);
   const isRef=e=>['ordinaria','ordinaria2','choque'].includes(e.wt);
-  const ovr=wt!==weekType(date), before=e=>!e.mr&&(ovr?e.date<date:monday(e.date)<thisMon);
+  const before=e=>!e.mr&&monday(e.date)<thisMon; // progression always from an earlier microcycle
   let hist=entriesFor(ex,gym).filter(before), other=false;
   const histAll=entriesFor(ex,null).filter(before);
   const refSame=hist.find(isRef)||hist[0]||null, refAll=histAll.find(isRef)||histAll[0]||null;
@@ -343,8 +343,15 @@ async function boot(){
 const HIST_FIXES={ // corrections Fernando asked for
   'h2026-07-21':{wt:'ordinaria',day:'D',ex:{flexora_cadeira:{to:'flexora_vertical',note:/vertical/i}}}
 };
+const SESS_FIXES={ // restore exercises lost from app sessions (by session id)
+  s1795966587415:{fix:'reto1129',add:{ex:'sup_reto_halt',after:'sup_incl_halt',note:'',sets:[{kg:44,r:6},{kg:44,r:6}]}}
+};
 async function runMigrations(){
   if(!S.db) return;
+  for(const [id,f] of Object.entries(SESS_FIXES)){ const s=S.sess[id]; const mgx=S.cfg.migrations||{}; if(!s||s.deleted||mgx[f.fix]) continue;
+    if(!(s.exs||[]).some(e=>e.ex===f.add.ex)){ const exs=[...(s.exs||[])]; const at=exs.findIndex(e=>e.ex===f.add.after); exs.splice(at<0?exs.length:at+1,0,{ex:f.add.ex,note:f.add.note,sets:f.add.sets});
+      try{await S.db.doc('sessions/'+id).set({...s,exs})}catch(e){} }
+    S.cfg={...S.cfg,migrations:{...mgx,[f.fix]:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
   const mg=S.cfg.migrations||{};
   if(S.cfg.program&&!mg.supino1127){ const PR=JSON.parse(JSON.stringify(S.cfg.program));
     const fix=(k,setsBy)=>{const d=PR[k];if(!d)return;for(const [ex,n] of Object.entries(setsBy)){const it=d.items.find(i=>i.ex===ex);if(it)it.sets=n;else{const at=d.items.findIndex(i=>/sup_/.test(i.ex));d.items.splice(at<0?d.items.length:at+1,0,{ex,sets:n,reps:'6~10',pf:false})}}};
@@ -608,7 +615,7 @@ function bindEditor(v){
     s.done=!s.done;queueDraftSave();route()});
   v.querySelectorAll('[data-addset]').forEach(b=>b.onclick=()=>{const e=d.exs[+b.dataset.addset];const l=e.sets[e.sets.length-1]||{};e.sets.push({kg:l.kg??null,r:null,t:l.t??null,done:false});queueDraftSave();route()});
   v.querySelectorAll('[data-delset]').forEach(b=>b.onclick=()=>{const e=d.exs[+b.dataset.delset];if(e.sets.length>1)e.sets.pop();queueDraftSave();route()});
-  v.querySelectorAll('[data-rmex]').forEach(b=>b.onclick=()=>{d.exs.splice(+b.dataset.rmex,1);queueDraftSave();route()});
+  v.querySelectorAll('[data-rmex]').forEach(b=>b.onclick=()=>{const e=d.exs[+b.dataset.rmex]; if(e.sets.some(x=>x.done||x.r!=null)&&!b.dataset.armed){b.dataset.armed=1;b.textContent='Tem séries feitas. Toque de novo para remover';return} d.exs.splice(+b.dataset.rmex,1);queueDraftSave();route()});
   v.querySelectorAll('[data-unit]').forEach(b=>b.onclick=()=>{const e=d.exs[+b.dataset.unit];e.unit=e.unit==='lbs'?'kg':'lbs';queueDraftSave();route()});
   v.querySelectorAll('[data-swap]').forEach(b=>b.onclick=()=>{S.swap=S.swap===+b.dataset.swap?null:+b.dataset.swap;route()});
   v.querySelectorAll('[data-swapcancel]').forEach(b=>b.onclick=()=>{S.swap=null;route()});
