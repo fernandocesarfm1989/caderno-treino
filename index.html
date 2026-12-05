@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-12-01a';
+const APP_VERSION='2026-12-05a';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -387,6 +387,16 @@ async function addWeight(kg){
   S.wdocs[id]=doc; route();
   try{await S.db.doc('weights/'+id).set(doc);toast('Peso salvo: '+f1(kg)+' kg')}catch(e){toast('Não salvou: '+(e.code||''))}
 }
+const WAIST=[['inf','2 dedos abaixo do umbigo'],['umb','No umbigo'],['sup','2 dedos acima do umbigo']];
+function waistDays(){const out={};Object.values(S.wdocs).forEach(d=>Object.entries(d.waist||{}).forEach(([k,m])=>{if(m&&Object.keys(m).length) out[k]=m}));return out}
+async function saveWaist(m){
+  const day=todayISO(), mon=day.slice(0,7), id='w-'+mon;
+  const doc=JSON.parse(JSON.stringify(S.wdocs[id]||{month:mon,days:{}}));
+  doc.waist=doc.waist||{}; doc.waist[day]={...(doc.waist[day]||{}),...m};
+  S.wdocs[id]=doc; route();
+  try{await S.db.doc('weights/'+id).set(doc);toast('Cintura salva')}catch(e){toast('Não salvou: '+(e.code||''))}
+}
+async function delWaist(day){const id='w-'+day.slice(0,7);const doc=JSON.parse(JSON.stringify(S.wdocs[id]||{}));if(doc.waist)delete doc.waist[day];S.wdocs[id]=doc;route();try{await S.db.doc('weights/'+id).set(doc)}catch(e){toast('Não salvou')}}
 async function delWeight(day,idx){const id='w-'+day.slice(0,7);const doc=JSON.parse(JSON.stringify(S.wdocs[id]));doc.days[day].splice(idx,1);if(!doc.days[day].length)delete doc.days[day];S.wdocs[id]=doc;route();try{await S.db.doc('weights/'+id).set(doc)}catch(e){toast('Não salvou')}}
 
 /* ---------- chrome ---------- */
@@ -435,7 +445,7 @@ function viewHoje(v){
 }
 /* ---------- backup ---------- */
 async function markBackup(){ S.cfg={...S.cfg,lastBackup:todayISO()}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
-async function doExport(){ const t=todayISO(); const data=JSON.stringify({app:'caderno-treino',v:1,exportedAt:new Date().toISOString(),cfg:S.cfg,sessions:allSessions(),weights:weightDays(),cardio:cardioList()});
+async function doExport(){ const t=todayISO(); const data=JSON.stringify({app:'caderno-treino',v:1,exportedAt:new Date().toISOString(),cfg:S.cfg,sessions:allSessions(),weights:weightDays(),waist:waistDays(),cardio:cardioList()});
   const file=new File([data],'treino-backup-'+t+'.json',{type:'application/json'});
   try{ if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Backup do treino'});await markBackup();toast('Backup feito');route();return} }catch(e){if(e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000); await markBackup(); route() }
@@ -451,7 +461,7 @@ async function doSync(loud){
   if(syncing){ syncAgain=true; return false } syncing=true;
   const url='https://api.github.com/repos/'+c.repo+'/contents/'+SYNC_PATH, h={Authorization:'Bearer '+c.token,Accept:'application/vnd.github+json'};
   try{
-    const body=JSON.stringify({app:'caderno-treino',v:1,syncedAt:new Date().toISOString(),appVersion:APP_VERSION,cfg:S.cfg,sessions:allSessions(),weights:weightDays(),cardio:cardioList()},null,1);
+    const body=JSON.stringify({app:'caderno-treino',v:1,syncedAt:new Date().toISOString(),appVersion:APP_VERSION,cfg:S.cfg,sessions:allSessions(),weights:weightDays(),waist:waistDays(),cardio:cardioList()},null,1);
     let sha; const g=await fetch(url+'?t='+Date.now(),{headers:h,cache:'no-store'});
     if(g.ok) sha=(await g.json()).sha; else if(g.status!==404) throw new Error(g.status===401?'token inválido ou expirado':g.status===403?'token sem permissão de escrita':'erro '+g.status);
     const r=await fetch(url,{method:'PUT',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({message:'Sincroniza dados '+todayISO(),content:b64utf8(body),...(sha?{sha}:{})})});
@@ -758,6 +768,17 @@ function viewProg(v){
 }
 
 /* ---------- Peso ---------- */
+function waistCard(t){
+  const wc=waistDays(); const ds=Object.keys(wc).sort(); const last=ds.length?wc[ds[ds.length-1]]:{}; const today=wc[t];
+  const pt=S.wcPt||'umb'; const pts=ds.filter(d=>wc[d][pt]!=null).map(d=>({date:d,v:wc[d][pt]}));
+  const delta=k=>{const a=ds.filter(d=>wc[d][k]!=null);if(a.length<2)return '';const x=wc[a[a.length-1]][k]-wc[a[0]][k];return `<span class="tiny muted">${x>0?'+':''}${f1(Math.round(x*10)/10)} desde ${fmtD(a[0])}</span>`};
+  return `<div class="card stack"><h3>Cintura (cm)</h3><div class="tiny muted">Meça em jejum, mesmo horário, fita sem apertar, barriga relaxada.</div>
+  ${WAIST.map(([k,n])=>`<div class="li"><label for="wc-${k}" style="flex:1">${n}</label><input id="wc-${k}" inputmode="decimal" style="width:90px;text-align:center" placeholder="${last[k]!=null?f1(last[k]):'cm'}" value="${today&&today[k]!=null?f1(today[k]):''}"></div>`).join('')}
+  <button class="btn primary" id="wcsave">${today?'Atualizar medidas de hoje':'Salvar medidas'}</button>
+  ${pts.length?`<div class="seg">${WAIST.map(([k,n])=>`<button data-wcp="${k}" class="${pt===k?'on':''}">${k==='inf'?'Abaixo':k==='umb'?'Umbigo':'Acima'}</button>`).join('')}</div>${lineChart(pts,{aria:'Cintura'})}`:''}
+  ${ds.length?`<div class="list">${ds.slice().reverse().slice(0,20).map(d=>`<div class="li"><span>${fmtDL(d)}</span><span class="small">${WAIST.map(([k])=>wc[d][k]!=null?'<b>'+f1(wc[d][k])+'</b>':'–').join(' · ')} <button class="btn sm ghost" data-wcdel="${d}">apagar</button></span></div>`).join('')}</div><div class="tiny muted">Ordem: abaixo · umbigo · acima. ${WAIST.map(([k,n])=>delta(k)).filter(Boolean).join(' ')}</div>`:''}
+  </div>`;
+}
 function viewPeso(v){
   S.editing=false; const wd=weightDays(); const days=Object.keys(wd).sort(); const t=todayISO();
   const lastV=days.length?dayVal(wd[days[days.length-1]]):'';
@@ -772,11 +793,15 @@ function viewPeso(v){
   <div class="kpis"><div class="kpi"><div class="label">Média 7 dias</div><div class="v">${a7?f1(Math.round(a7*10)/10):'–'}</div></div><div class="kpi"><div class="label">Semana anterior</div><div class="v">${a14?f1(Math.round(a14*10)/10):'–'}</div></div><div class="kpi"><div class="label">Variação</div><div class="v">${a7&&a14?((a7-a14>=0?'+':'')+f1(Math.round((a7-a14)*100)/100)):'–'}</div></div></div>
   <div class="card"><div class="seg" style="margin-bottom:8px">${[[30,'30 dias'],[90,'90 dias'],[365,'1 ano'],[0,'Tudo']].map(([k,n])=>`<button data-wr="${k}" class="${S.wRange===k?'on':''}">${n}</button>`).join('')}</div>
   ${lineChart(pts,{avg,aria:'Peso diário'})}<div class="tiny muted">Linha cheia: menor peso de cada dia. Tracejada: média móvel de 7 dias.</div></div>
+  ${waistCard(t)}
   <div class="card"><h3>Registros</h3><div class="list">${days.slice().reverse().slice(0,40).map(d=>`<div class="li"><span>${fmtDL(d)}</span><span><b>${f1(dayVal(wd[d]))}</b>${wd[d].length>1?' <span class="tiny muted">('+wd[d].map(x=>f1(x.kg)).join(' / ')+')</span>':''}</span></div>`).join('')||'<div class="empty">Nenhum registro.</div>'}</div></div></div>`;
   v.innerHTML=h;
   $('#wsave').onclick=()=>{const n=num($('#wkg').value);if(!n||n<30||n>200){toast('Digite um peso válido, ex.: 74,5');return}addWeight(n)};
   v.querySelectorAll('[data-wr]').forEach(b=>b.onclick=()=>{S.wRange=+b.dataset.wr;route()});
   v.querySelectorAll('[data-wdel]').forEach(b=>b.onclick=()=>delWeight(t,+b.dataset.wdel));
+  $('#wcsave').onclick=()=>{const m={};let bad=false;WAIST.forEach(([k])=>{const raw=$('#wc-'+k).value.trim();if(!raw)return;const n=num(raw);if(!n||n<40||n>200){bad=true;return}m[k]=n});if(bad){toast('Medida em cm, ex.: 84,5');return}if(!Object.keys(m).length){toast('Preencha ao menos uma medida');return}saveWaist(m)};
+  v.querySelectorAll('[data-wcdel]').forEach(b=>b.onclick=()=>delWaist(b.dataset.wcdel));
+  v.querySelectorAll('[data-wcp]').forEach(b=>b.onclick=()=>{S.wcPt=b.dataset.wcp;route()});
 }
 
 
@@ -793,6 +818,7 @@ async function importBackup(j){
   Object.entries(months).forEach(([k,v])=>put['hist/'+k]=v);
   const w=j.weights||{}; const wm={};
   for(const [day,arr] of Object.entries(w)){ const k='w-'+day.slice(0,7); const doc=wm[k]=wm[k]||JSON.parse(JSON.stringify(S.wdocs[k]||{month:day.slice(0,7),days:{}})); const have=new Set((doc.days[day]||[]).map(x=>x.t+'|'+x.kg)); doc.days[day]=(doc.days[day]||[]).concat(arr.filter(x=>!have.has(x.t+'|'+x.kg))) }
+  for(const [day,m] of Object.entries(j.waist||{})){ const k='w-'+day.slice(0,7); const doc=wm[k]=wm[k]||JSON.parse(JSON.stringify(S.wdocs[k]||{month:day.slice(0,7),days:{}})); doc.waist=doc.waist||{}; doc.waist[day]={...m,...(doc.waist[day]||{})} }
   Object.entries(wm).forEach(([k,v])=>put['weights/'+k]=v);
   (Array.isArray(j.cardio)?j.cardio:[]).forEach(c=>{if(c&&c.id&&c.date){const {id,...b}=c;put['cardio/'+id]=b}});
   await S.db._putMany(put); await runMigrations(); S._rev++; route();
