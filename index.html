@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-12-05a';
+const APP_VERSION='2026-12-05b';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -347,12 +347,14 @@ const HIST_FIXES={ // corrections Fernando asked for
 };
 const SESS_FIXES={ // restore exercises lost from app sessions (by session id)
   s1795966587415:{fix:'reto1129',add:{ex:'sup_reto_halt',after:'sup_incl_halt',note:'',sets:[{kg:44,r:6},{kg:44,r:6}]}},
-  s1795966587415_mc:{id:'s1795966587415',fix:'mc1129',set:{mc:'2026-11-30',wt:'choque',day:'A'}}
+  s1795966587415_mc:{id:'s1795966587415',fix:'mc1129',set:{mc:'2026-11-30',wt:'choque',day:'A'}},
+  s1795892048671:{fix:'ext1128',kg:{ex:'extensora',from:76,to:75}} // Gaviões Santana não tem 76
 };
 async function runMigrations(){
   if(!S.db) return;
   for(const [key,f] of Object.entries(SESS_FIXES)){ const id=f.id||key; const s=S.sess[id]; const mgx=S.cfg.migrations||{}; if(!s||s.deleted||mgx[f.fix]) continue;
     if(f.set){ try{await S.db.doc('sessions/'+id).set({...s,...f.set})}catch(e){} }
+    else if(f.kg){ const exs=(s.exs||[]).map(e=>e.ex!==f.kg.ex?e:{...e,sets:(e.sets||[]).map(x=>x.kg===f.kg.from?{...x,kg:f.kg.to}:x)}); try{await S.db.doc('sessions/'+id).set({...s,exs})}catch(e){} }
     else if(!(s.exs||[]).some(e=>e.ex===f.add.ex)){ const exs=[...(s.exs||[])]; const at=exs.findIndex(e=>e.ex===f.add.after); exs.splice(at<0?exs.length:at+1,0,{ex:f.add.ex,note:f.add.note,sets:f.add.sets});
       try{await S.db.doc('sessions/'+id).set({...s,exs})}catch(e){} }
     S.cfg={...S.cfg,migrations:{...mgx,[f.fix]:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
