@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-12-05b';
+const APP_VERSION='2026-12-08a';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -358,6 +358,9 @@ async function runMigrations(){
     else if(!(s.exs||[]).some(e=>e.ex===f.add.ex)){ const exs=[...(s.exs||[])]; const at=exs.findIndex(e=>e.ex===f.add.after); exs.splice(at<0?exs.length:at+1,0,{ex:f.add.ex,note:f.add.note,sets:f.add.sets});
       try{await S.db.doc('sessions/'+id).set({...s,exs})}catch(e){} }
     S.cfg={...S.cfg,migrations:{...mgx,[f.fix]:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
+  if(!(S.cfg.migrations||{}).waistswap1208){ const d=S.wdocs['w-2026-12']; // 05–07/12: acima e abaixo do umbigo foram digitados trocados
+    if(d&&d.waist){ const doc=JSON.parse(JSON.stringify(d)); ['2026-12-05','2026-12-06','2026-12-07'].forEach(k=>{const m=doc.waist[k];if(m){const t=m.inf;m.inf=m.sup;m.sup=t;if(m.inf==null)delete m.inf;if(m.sup==null)delete m.sup}}); S.wdocs['w-2026-12']=doc; try{await S.db.doc('weights/w-2026-12').set(doc)}catch(e){} }
+    S.cfg={...S.cfg,migrations:{...(S.cfg.migrations||{}),waistswap1208:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
   const mg=S.cfg.migrations||{};
   if(S.cfg.program&&!mg.supino1127){ const PR=JSON.parse(JSON.stringify(S.cfg.program));
     const fix=(k,setsBy)=>{const d=PR[k];if(!d)return;for(const [ex,n] of Object.entries(setsBy)){const it=d.items.find(i=>i.ex===ex);if(it)it.sets=n;else{const at=d.items.findIndex(i=>/sup_/.test(i.ex));d.items.splice(at<0?d.items.length:at+1,0,{ex,sets:n,reps:'6~10',pf:false})}}};
