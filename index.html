@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-12-08a';
+const APP_VERSION='2026-12-11a';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -358,6 +358,9 @@ async function runMigrations(){
     else if(!(s.exs||[]).some(e=>e.ex===f.add.ex)){ const exs=[...(s.exs||[])]; const at=exs.findIndex(e=>e.ex===f.add.after); exs.splice(at<0?exs.length:at+1,0,{ex:f.add.ex,note:f.add.note,sets:f.add.sets});
       try{await S.db.doc('sessions/'+id).set({...s,exs})}catch(e){} }
     S.cfg={...S.cfg,migrations:{...mgx,[f.fix]:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
+  if(!(S.cfg.migrations||{}).draft1211){ const x=S.sess['e1796999475220']; // edição de 08/12 que virou D/11-12 por engano
+    if(x&&x.finished===false){ try{await S.db.doc('sessions/e1796999475220').delete()}catch(e){} delete S.sess['e1796999475220']; if(S.draft&&S.draft.id==='e1796999475220'){S.draft=null;S.editing=false;route()} }
+    S.cfg={...S.cfg,migrations:{...(S.cfg.migrations||{}),draft1211:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
   if(!(S.cfg.migrations||{}).waistswap1208){ const d=S.wdocs['w-2026-12']; // 05–07/12: acima e abaixo do umbigo foram digitados trocados
     if(d&&d.waist){ const doc=JSON.parse(JSON.stringify(d)); ['2026-12-05','2026-12-06','2026-12-07'].forEach(k=>{const m=doc.waist[k];if(m){const t=m.inf;m.inf=m.sup;m.sup=t;if(m.inf==null)delete m.inf;if(m.sup==null)delete m.sup}}); S.wdocs['w-2026-12']=doc; try{await S.db.doc('weights/w-2026-12').set(doc)}catch(e){} }
     S.cfg={...S.cfg,migrations:{...(S.cfg.migrations||{}),waistswap1208:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
@@ -596,7 +599,7 @@ function startSession(day,gym,wtSel){
 }
 function viewEditor(v){
   S.editing=true; const d=S.draft; const isEdit=!!d.editOf;
-  let h=`<div class="stack"><div class="card"><div class="row between"><div><div class="label">${isEdit?'Editando treino':'Treino em andamento'}</div><h3>${esc((program()[d.day]||{name:d.day||'Treino'}).name)}</h3><div class="small muted">${fmtDL(d.date)} · <span class="plate t-${d.wt}"></span>${TYPES[d.wt]}</div></div></div>
+  let h=`<div class="stack"><div class="card"><div class="row between"><div><div class="label">${isEdit?'Editando treino':'Treino em andamento'}</div>${isEdit&&S.sess[d.editOf]?`<div class="small" style="background:var(--warn-bg,#fff3cd);color:#7a5200;padding:8px 10px;border-radius:8px;margin:6px 0">Você está <b>editando o registro de ${fmtDL(S.sess[d.editOf].date)}</b>. Salvar substitui esse registro. Para o treino de hoje, toque em <b>Cancelar edição</b>.</div>`:''}<h3>${esc((program()[d.day]||{name:d.day||'Treino'}).name)}</h3><div class="small muted">${fmtDL(d.date)} · <span class="plate t-${d.wt}"></span>${TYPES[d.wt]}</div></div></div>
   <div class="cgrid" style="margin-top:10px"><label>Academia<select id="edgym">${gyms().concat(gyms().some(g=>g.id===d.gym)?[]:[{id:d.gym,name:gymName(d.gym)}]).map(g=>`<option value="${g.id}" ${g.id===d.gym?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>
   ${isEdit?`<label>Data<input type="date" id="eddate" value="${d.date}" max="${todayISO()}"></label>`:''}<label class="wide">Conta para o microciclo<select id="edmc">${[-7,0,7].map(o=>{const m=addDays(monday(d.date),o);return `<option value="${m}" ${m===(d.mc||monday(d.date))?'selected':''}>Semana ${fmtD(m)} · ${TYPES[weekType(m)]}${o<0?' (anterior)':o>0?' (próxima)':''}</option>`}).join('')}</select></label><label>Tipo<select id="edwt">${CYCLE.filter(k=>k!=='ordinaria2').map(k=>`<option value="${k}" ${k===(d.wt==='ordinaria2'?'ordinaria':d.wt)?'selected':''}>${TYPES[k]}</option>`).join('')}</select></label><label>Treino<select id="edday">${Object.entries(program()).map(([k,p])=>`<option value="${k}" ${k===d.day?'selected':''}>${esc(p.name)}</option>`).join('')}${program()[d.day]?'':`<option selected value="${esc(d.day||'')}">${esc(d.day||'Outro')}</option>`}</select></label></div></div>`;
   d.exs.forEach((e,i)=>{h+=editorCard(e,i,d)});
