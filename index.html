@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-12-11a';
+const APP_VERSION='2026-12-11b';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -182,7 +182,7 @@ const DEFAULT_PROGRAM={
  A:{name:'A · Superiores 1',dow:1,items:[P('barra_fixa',2,'6~10',1),P('pulldown_corda',3,'6~10',1),P('sup_incl_halt',1,'6~10'),P('sup_reto_halt',2,'6~10'),P('elev_lat_cross',3,'6~10',1),P('crucifixo_inverso',2,'6~10',1),P('elev_pernas',3,'6~10'),P('rosca_martelo',2,'6~10')]},
  B:{name:'B · Inferiores 1',dow:2,items:[P('agach_highbar',3,'8'),P('ext_coluna',2,'6~10'),P('extensora',3,'6~10'),P('flexora_cadeira',3,'6~10'),P('adutora',2,'6~10',1),P('abdutora',2,'6~10',1),P('pant_legpress',2,'6~10'),P('pant_sentado',2,'6~10')]},
  C:{name:'C · Superiores 2',dow:4,items:[P('cavalinho',2,'6~10'),P('crucifixo_inverso',2,'6~10'),P('sup_reto_halt',2,'6~10'),P('sup_incl_halt',2,'6~10',1),P('pulley_unilat',1,'6~10',1,{amrap:true}),P('pulldown_corda',3,'6~10',1),P('elev_lat_halt',3,'6~10',1),P('triceps_corda',2,'10~15')]},
- D:{name:'D · Inferiores 2',dow:5,items:[P('agach_livre',2,'6~10'),P('extensora',2,'6~10',1),P('flexora_cadeira',2,'6~10',1),P('adutora',2,'6~10'),P('abdutora',2,'6~10'),P('pant_legpress',2,'6~10',1),P('pant_sentado',2,'6~10')]}};
+ D:{name:'D · Inferiores 2',dow:5,items:[P('agach_livre',2,'6~10'),P('extensora',2,'6~10',1),P('flexora_vertical',2,'6~10',1),P('pant_sentado',5,'6~10',1)]}};
 const PHASES=[['2025-08-25','Antes do plano'],['2026-04-20','Mens Physique 1'],['2026-06-01','Mens Physique 2'],['2026-06-08','Mens Physique 3'],['2026-08-05','Mens Physique 4']];
 
 /* ---------- state ---------- */
@@ -364,6 +364,8 @@ async function runMigrations(){
   if(!(S.cfg.migrations||{}).waistswap1208){ const d=S.wdocs['w-2026-12']; // 05–07/12: acima e abaixo do umbigo foram digitados trocados
     if(d&&d.waist){ const doc=JSON.parse(JSON.stringify(d)); ['2026-12-05','2026-12-06','2026-12-07'].forEach(k=>{const m=doc.waist[k];if(m){const t=m.inf;m.inf=m.sup;m.sup=t;if(m.inf==null)delete m.inf;if(m.sup==null)delete m.sup}}); S.wdocs['w-2026-12']=doc; try{await S.db.doc('weights/w-2026-12').set(doc)}catch(e){} }
     S.cfg={...S.cfg,migrations:{...(S.cfg.migrations||{}),waistswap1208:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
+  if(S.cfg.program&&S.cfg.program.D&&!(S.cfg.migrations||{}).progD1211){ const PR=JSON.parse(JSON.stringify(S.cfg.program)); PR.D.items=[{ex:'agach_livre',sets:2,reps:'6~10',pf:false},{ex:'extensora',sets:2,reps:'6~10',pf:true},{ex:'flexora_vertical',sets:2,reps:'6~10',pf:true},{ex:'pant_sentado',sets:5,reps:'6~10',pf:true}];
+    S.cfg={...S.cfg,program:PR,migrations:{...(S.cfg.migrations||{}),progD1211:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} }
   const mg=S.cfg.migrations||{};
   if(S.cfg.program&&!mg.supino1127){ const PR=JSON.parse(JSON.stringify(S.cfg.program));
     const fix=(k,setsBy)=>{const d=PR[k];if(!d)return;for(const [ex,n] of Object.entries(setsBy)){const it=d.items.find(i=>i.ex===ex);if(it)it.sets=n;else{const at=d.items.findIndex(i=>/sup_/.test(i.ex));d.items.splice(at<0?d.items.length:at+1,0,{ex,sets:n,reps:'6~10',pf:false})}}};
