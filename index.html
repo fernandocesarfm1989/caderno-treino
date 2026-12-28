@@ -85,6 +85,10 @@ textarea{width:100%;resize:vertical;min-height:62px}
 .target .why{grid-column:1/-1;font-size:12px;color:var(--muted)}
 .tip{margin:8px 14px 0;padding:8px 10px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);font-size:13px;border-radius:0 8px 8px 0}
 .tip .label{display:block;margin-bottom:2px}
+.mach{margin:8px 14px 0}
+.machgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px 8px;margin-top:4px}
+.machgrid label{display:flex;flex-direction:column;justify-content:flex-end;gap:3px;font-size:12px;font-weight:600;color:var(--muted);min-width:0}
+.machgrid input{width:100%;padding:7px 8px}.machgrid .wide{grid-column:1/-1}
 .sets{width:100%;border-collapse:collapse;margin-top:10px}
 .sets th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;text-align:left;padding:4px 6px}
 .sets td{padding:4px 6px;border-top:1px solid var(--line)}
@@ -155,7 +159,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-12-28a';
+const APP_VERSION='2026-12-28b';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -177,6 +181,17 @@ const LIB=[
 ['triceps_corda','Tríceps corda no cross','Tríceps'],['triceps_testa','Tríceps testa barra W','Tríceps'],['triceps_frances','Tríceps francês','Tríceps'],['triceps_frances_cross','Tríceps francês unilateral no cross','Tríceps'],['triceps_unilat','Tríceps unilateral no cross','Tríceps'],
 ['elev_pernas','Elevação de pernas nas paralelas','Abdômen'],['prancha','Prancha (tempo)','Abdômen'],['abd_cabo','Abdominal na polia','Abdômen']];
 const EXN={},EXG={};LIB.forEach(([i,n,g])=>{EXN[i]=n;EXG[i]=g});
+// machine settings: fixed per gym + exercise, kept in cfg.machine[gym][ex] = {field: text}
+const MFIELDS={banco:'Banco',encosto:'Encosto',inclin:'Inclinação do banco',joelho:'Joelho',pes:'Pés',lateral:'Lateral',quadril:'Quadril',ombro:'Ombro',peito:'Apoio do peito',pegada:'Pegada',polia:'Altura da polia',barra:'Altura da barra',trava:'Trava',seguranca:'Barra de segurança',outro:'Outro ajuste'};
+const MACHINES={};
+[['extensora flexora_cadeira flexora_vertical flexora_deitada pant_sentado pulley_unilat pulley_supinado pulley_pronado pulley_triangulo','banco joelho pes'],
+ ['adutora abdutora','banco pes lateral'],['leg_press pant_legpress','encosto pes trava'],['hack','ombro pes trava'],['pant_pe','ombro pes'],['elev_pelvica','banco quadril pes'],['ext_coluna','quadril pes'],
+ ['agach_highbar agach_livre agach_pausado','barra seguranca'],['agach_smith','barra pes trava'],
+ ['sup_reto_maq sup_incl_maq desenv_maq','banco encosto pegada'],['peck_deck crucifixo_inverso','banco pegada'],['sup_reto_smith','banco barra'],['sup_incl_smith','inclin barra'],['sup_reto_barra','barra'],['sup_incl_barra','inclin barra'],
+ ['sup_incl_halt crucifixo_incl elev_lat_incl desenv_halt rosca_inclinada cruc_inv_banco','inclin'],
+ ['cavalinho remada_maq','banco peito pes'],['remada_baixa','banco pes polia'],['rosca_scott','banco'],
+ ['pulldown_corda pulldown_1corda pull_around crossover elev_lat_cross crucifixo_inv_cross triceps_corda triceps_frances_cross triceps_unilat abd_cabo','polia']
+].forEach(([ids,f])=>ids.split(' ').forEach(id=>MACHINES[id]=f.split(' ')));
 const P=(ex,sets,reps,pf,extra)=>Object.assign({ex,sets,reps,pf:!!pf},extra||{});
 const DEFAULT_PROGRAM={
  A:{name:'A · Superiores 1',dow:1,items:[P('barra_fixa',2,'6~10',1),P('pulldown_corda',3,'6~10',1),P('sup_incl_halt',1,'6~10'),P('sup_reto_halt',2,'6~10'),P('elev_lat_cross',3,'6~10',1),P('crucifixo_inverso',2,'6~10',1),P('elev_pernas',3,'6~10'),P('rosca_martelo',2,'6~10')]},
@@ -353,8 +368,21 @@ const SESS_FIXES={ // restore exercises lost from app sessions (by session id)
   s1795966587415_mc:{id:'s1795966587415',fix:'mc1129',set:{mc:'2026-11-30',wt:'choque',day:'A'}},
   s1795892048671:{fix:'ext1128',kg:{ex:'extensora',from:76,to:75}} // Gaviões Santana não tem 76
 };
+const MACH_SEED={ // settings Fernando had already written in his workout notes
+  c4:{extensora:{banco:'4',joelho:'2',pes:'4'},flexora_cadeira:{banco:'4',pes:'3',outro:'furo 3'},adutora:{banco:'4',pes:'3',lateral:'3',outro:'lateral contada de baixo para cima'},abdutora:{banco:'1'},
+    pant_sentado:{outro:'1 furo aparecendo no ajuste, pés bem no canto do apoio'},peck_deck:{banco:'6',outro:'altura do banco em dentes'},crucifixo_inverso:{banco:'3',pegada:'final do fly'},elev_lat_cross:{polia:'2',outro:'furo 2 = joelho, furo 6 = quadril'}},
+  '24h':{pulley_supinado:{banco:'8',joelho:'17'},extensora:{joelho:'1',pes:'2',outro:'máquina vermelha, pés contados de baixo para cima, banco pneumático'},flexora_cadeira:{banco:'6',outro:'banco marrom, pino 2'},adutora:{banco:'6',outro:'máquina vermelha'},
+    crucifixo_inverso:{banco:'3',pegada:'final do fly'},elev_lat_cross:{polia:'5',outro:'furo 5 = joelho'},sup_incl_maq:{outro:'banco horizontal 3 de cima para baixo, vertical pino 3'},sup_incl_halt:{inclin:'1 furo e meio aparecendo'},elev_lat_incl:{inclin:'3 furos e meio aparecendo'},
+    desenv_halt:{inclin:'furo 2 de baixo para cima',outro:'banco preto'},agach_livre:{seguranca:'3'}},
+  '24h-santana':{flexora_vertical:{pes:'1',outro:'máquina vermelha, pés no furo de baixo'},crucifixo_inverso:{banco:'3',pegada:'final do fly'},sup_incl_maq:{outro:'banco horizontal 3 de cima para baixo, vertical pino 3'},sup_reto_maq:{banco:'6',outro:'sem contar a primeira lombada'},
+    leg_press:{outro:'segundo furo de baixo para cima, pés embaixo na plataforma, alinhados com a lateral'}},
+  k2:{extensora:{outro:'ajuste 2'},flexora_cadeira:{banco:'7',pes:'4',outro:'quadril 1'},adutora:{banco:'4'},ext_coluna:{outro:'ajuste 7'},peck_deck:{banco:'5',pegada:'2'},crucifixo_inverso:{banco:'3',pegada:'final do fly'},elev_lat_cross:{polia:'4',outro:'4 = joelho, 7 = quadril'},rosca_scott:{banco:'4'}}
+};
 async function runMigrations(){
   if(!S.db) return;
+  if(!(S.cfg.migrations||{}).mach1228){ const m=JSON.parse(JSON.stringify(S.cfg.machine||{}));
+    for(const [g,exs] of Object.entries(MACH_SEED)) for(const [ex,v] of Object.entries(exs)){ m[g]=m[g]||{}; if(!Object.keys(m[g][ex]||{}).length) m[g][ex]={...v} }
+    S.cfg={...S.cfg,machine:m,migrations:{...(S.cfg.migrations||{}),mach1228:true}}; try{await S.db.doc('cfg/main').set(S.cfg)}catch(e){} if(S.draft) route() }
   for(const [key,f] of Object.entries(SESS_FIXES)){ const id=f.id||key; const s=S.sess[id]; const mgx=S.cfg.migrations||{}; if(!s||s.deleted||mgx[f.fix]) continue;
     if(f.set){ try{await S.db.doc('sessions/'+id).set({...s,...f.set})}catch(e){} }
     else if(f.kg){ const exs=(s.exs||[]).map(e=>e.ex!==f.kg.ex?e:{...e,sets:(e.sets||[]).map(x=>x.kg===f.kg.from?{...x,kg:f.kg.to}:x)}); try{await S.db.doc('sessions/'+id).set({...s,exs})}catch(e){} }
@@ -449,7 +477,7 @@ function viewHoje(v){
   <button class="btn primary" id="start">Começar ${esc(pr.name)}</button></div>
   ${cardioCard(t)}
   <h3 style="margin-top:6px">${esc(pr.name)} · metas na ${esc(gymName(gym))}</h3>`;
-  for(const it of pr.items){ const tg=computeTarget(it,gym,t,wt); h+=planCard(it,tg) }
+  for(const it of pr.items){ const tg=computeTarget(it,gym,t,wt); h+=planCard(it,tg,gym) }
   h+='</div>'; v.innerHTML=h;
   $('#gymsel').onchange=e=>{ls.set('gym',e.target.value);route()};
   $('#editprog').onclick=()=>{S.focusProg=true};
@@ -590,9 +618,17 @@ function targetHTML(tg){
   <div class="why">${esc(tg.msg)}${tg.other?' Referência de outra academia ('+esc(gymName(tg.ref.gym))+'): ajuste a carga.':''}</div>
   <div class="why">Base: ${TYPES[tg.ref.wt]} ${fmtD(tg.ref.date)} · ${esc(setsTxt(tg.ref.sets))}${tg.last&&tg.last!==tg.ref?' · Última: '+fmtD(tg.last.date)+' '+esc(setsTxt(tg.last.sets)):''}</div></div>`;
 }
-function planCard(it,tg){
-  const n=lastNote(it.ex);
+function machFields(ex){ const f=MACHINES[ex]||((S.cfg.customEx||{})[ex]&&!isTimed(ex)?['banco','joelho','pes']:null); return f?[...f,'outro']:null }
+const machGet=(gym,ex)=>((S.cfg.machine||{})[gym]||{})[ex]||{};
+function machSet(gym,ex,k,val){ const m=JSON.parse(JSON.stringify(S.cfg.machine||{})); const e=(m[gym]=m[gym]||{})[ex]=(m[gym][ex]||{}); if(val.trim()) e[k]=val.trim(); else delete e[k];
+  S.cfg={...S.cfg,machine:m}; if(S.db) S.db.doc('cfg/main').set(S.cfg).catch(()=>toast('Ajuste não salvo')) }
+function machTxt(gym,ex){ const v=machGet(gym,ex); return (machFields(ex)||[]).filter(k=>v[k]).map(k=>k==='outro'?esc(v[k]):`${MFIELDS[k]} <b>${esc(v[k])}</b>`).join(' · ') }
+function machForm(gym,ex,i){ const f=machFields(ex); if(!f) return ''; const v=machGet(gym,ex);
+  return `<div class="mach"><div class="label">Ajustes da máquina · ${esc(gymName(gym))}</div><div class="machgrid">${f.map(k=>`<label class="${k==='outro'?'wide':''}">${MFIELDS[k]}<input id="m-${i}-${k}" data-mach="${i}" data-mk="${k}" value="${esc(v[k])}" autocomplete="off" placeholder="${k==='outro'?'Ex.: máquina vermelha, furo 3':'–'}"></label>`).join('')}</div></div>`; }
+function planCard(it,tg,gym){
+  const n=lastNote(it.ex), mt=machTxt(gym,it.ex);
   return `<div class="card ex"><div class="exhead"><div><div class="exname">${esc(exName(it.ex))}${it.pf?'<span class="badge pf">Ponto fraco</span>':''}</div><div class="small muted">${tg.sets} ${tg.sets>1?'séries':'série'} · ${isTimed(it.ex)?'tempo':esc(it.reps)+' reps'}${it.amrap?' · AMRAP':''}</div></div></div>${targetHTML(tg)}
+  ${mt?`<div class="small" style="margin:8px 14px 0"><span class="label">Ajustes</span> ${mt}</div>`:''}
   ${n?`<div class="tip" style="margin-bottom:12px"><span class="label">Dica de ${fmtD(n.date)}</span>${esc(n.note)}</div>`:'<div style="height:12px"></div>'}</div>`;
 }
 function newExEntry(it,gym,date,wt){
@@ -623,6 +659,7 @@ function editorCard(e,i,d){
   return `<div class="card ex" data-ex="${i}"><div class="exhead"><div><div class="exname">${esc(exName(e.ex))}${e.plan?.pf?'<span class="badge pf">Ponto fraco</span>':''}</div><div class="small muted">${e.plan?(isTimed(e.ex)?e.plan.sets+(e.plan.sets>1?' séries':' série')+' · tempo':e.plan.sets+' × '+esc(e.plan.reps)):''}</div></div>
   <div class="row"><button class="btn sm ghost" data-swap="${i}">Trocar</button>${isTimed(e.ex)?'':`<button class="btn sm ghost" data-unit="${i}" title="Unidade">${u}</button>`}</div></div>
   ${alts}${targetHTML(tg)}${isTimed(e.ex)?'':`<div class="small" id="lh-${i}" style="margin:-4px 0 8px;color:var(--accent,#1f4fd8)">${loadHint(i)}</div>`}
+  ${machForm(d.gym,e.ex,i)}
   ${n?`<div class="tip"><span class="label">Dica de ${fmtD(n.date)}</span>${esc(n.note)}</div>`:''}
   ${isTimed(e.ex)?`<table class="sets"><thead><tr><th>Série</th><th>Tempo (min)</th><th>Feito</th></tr></thead><tbody>${e.sets.map((s,j)=>`<tr class="${s.done?'done':''}"><td>${j+1}</td><td><input id="r-${i}-${j}" inputmode="decimal" data-r="${i}-${j}" value="${s.r??''}" placeholder="${s.t!=null?f1(s.t):'1,5'}"></td><td><button class="chk ${s.done?'on':''}" data-done="${i}-${j}" aria-label="Série feita">✓</button></td></tr>`).join('')}</tbody></table>`:`<table class="sets"><thead><tr><th>Série</th><th>Carga (${u})</th><th>Reps</th><th>Feito</th></tr></thead><tbody>
   ${e.sets.map((s,j)=>`<tr class="${s.done?'done':''}"><td>${j+1}</td><td><input id="kg-${i}-${j}" inputmode="decimal" data-kg="${i}-${j}" value="${s.kg??''}" placeholder="${tg.kg??''}"></td><td><input id="r-${i}-${j}" inputmode="decimal" data-r="${i}-${j}" value="${s.r??''}" placeholder="${s.t??''}"></td><td><button class="chk ${s.done?'on':''}" data-done="${i}-${j}" aria-label="Série feita">✓</button></td></tr>`).join('')}
@@ -643,6 +680,7 @@ function bindEditor(v){
   const d=S.draft;
   v.querySelectorAll('[data-kg]').forEach(inp=>inp.oninput=()=>{const [i,j]=inp.dataset.kg.split('-').map(Number);d.exs[i].sets[j].kg=num(inp.value);applyLoadTargets(i,v);queueDraftSave()});
   v.querySelectorAll('[data-r]').forEach(inp=>inp.oninput=()=>{const [i,j]=inp.dataset.r.split('-').map(Number);d.exs[i].sets[j].r=num(inp.value);queueDraftSave()});
+  v.querySelectorAll('[data-mach]').forEach(t=>t.oninput=()=>machSet(d.gym,d.exs[+t.dataset.mach].ex,t.dataset.mk,t.value));
   v.querySelectorAll('[data-note]').forEach(t=>t.oninput=()=>{d.exs[+t.dataset.note].note=t.value;queueDraftSave()});
   v.querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>{const [i,j]=b.dataset.done.split('-').map(Number);const s=d.exs[i].sets[j];
     if(!s.done){ if(s.kg==null&&!isTimed(d.exs[i].ex)){const p=$('#kg-'+i+'-'+j).placeholder;s.kg=num(p)} if(s.r==null&&s.t!=null) s.r=s.t }
