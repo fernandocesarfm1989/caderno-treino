@@ -155,7 +155,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-12-11c';
+const APP_VERSION='2026-12-28a';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -240,12 +240,15 @@ function entriesFor(exId,gym){ // finished entries, newest first
 const TIMED=new Set(['prancha']);
 const isTimed=id=>TIMED.has(id)||!!(S.cfg.customEx||{})[id]?.timed;
 /* reps target for a specific load: last ordinária/choque done with that same load */
+// base resets Fernando asked for: entries before `from` stop counting as progression base (history stays), except at gyms in `keep`
+const BASE_RESETS=[{ex:'extensora',from:'2026-12-28',keep:['24h-santana']}]; // 28/12: 60 kg em todas, forma ruim com as cargas antigas; Santana já tinha baixado em 19/12
+const notReset=ex=>{const rs=BASE_RESETS.filter(r=>r.ex===ex);return e=>!rs.some(r=>e.date<r.from&&!r.keep.includes(e.gym))};
 function repsForLoad(ex,gym,date,wt,kg,unit,skipSid,mcIn){
   const curMc=mcIn||monday(date);
   if(kg==null) return null; const u=unit||'kg', isRef=e=>['ordinaria','ordinaria2','choque'].includes(e.wt);
   const same=x=>x.kg===kg&&(x.u||'kg')===u&&x.r!=null&&x.r>0;
   const pick=list=>list.find(e=>isRef(e)&&e.sets.some(same))||list.find(e=>e.sets.some(same));
-  const before=e=>!e.mr&&e.mc<curMc&&e.sid!==skipSid; // only earlier microcycles count
+  const nr=notReset(ex), before=e=>!e.mr&&e.mc<curMc&&e.sid!==skipSid&&nr(e); // only earlier microcycles count
   const free=/halt|martelo|barra_fixa|concentrada/.test(ex); // dumbbells weigh the same in any gym
   let e=pick(entriesFor(ex,free?null:gym).filter(before)), other=!!e&&e.gym!==gym;
   if(!e){ e=pick(entriesFor(ex,null).filter(before)); other=!!e }
@@ -278,7 +281,7 @@ function computeTarget(item,gym,date,wtOverride){
   const ex=item.ex, wt=wtOverride||weekType(date), thisMon=(S.draft&&S.draft.mc&&S.draft.date===date)?S.draft.mc:monday(date);
   const [lo,hi]=rangeOf(item);
   const isRef=e=>['ordinaria','ordinaria2','choque'].includes(e.wt);
-  const before=e=>!e.mr&&e.mc<thisMon; // progression always from an earlier microcycle
+  const nr=notReset(ex), before=e=>!e.mr&&e.mc<thisMon&&nr(e); // progression always from an earlier microcycle
   let hist=entriesFor(ex,gym).filter(before), other=false;
   const histAll=entriesFor(ex,null).filter(before);
   const refSame=hist.find(isRef)||hist[0]||null, refAll=histAll.find(isRef)||histAll[0]||null;
