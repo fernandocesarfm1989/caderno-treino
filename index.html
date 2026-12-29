@@ -159,7 +159,7 @@ table.tbl td,table.tbl th{padding:6px 8px;border-top:1px solid var(--line);text-
 <script>
 (()=>{
 /* ---------- constants ---------- */
-const APP_VERSION='2026-12-28b';
+const APP_VERSION='2026-12-29a';
 const TYPES={ordinaria:'Ordinária',ordinaria2:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',deload:'Deload'};
 const CYCLE=['ordinaria','choque','estabilizadora','ordinaria2','deload'];
 const TYPE_RULE={
@@ -577,11 +577,13 @@ function viewAgenda(v){
 /* ---------- cardio ---------- */
 const CARDIO_KINDS=['Caminhada inclinada','Esteira','Bike','Escada','Elíptico','Corrida','Outro'];
 function cardioList(){return Object.entries(S.cardio).filter(([id,c])=>c&&!c.deleted&&c.date).map(([id,c])=>({...c,id})).sort((a,b)=>(b.date+(b.t||'')).localeCompare(a.date+(a.t||'')))}
+function cardioLi(c,edit){
+  return `<div class="li"><span>${fmtDL(c.date)}<span class="tiny muted"> · ${esc(c.kind||'Cardio')}${c.incl?' · '+f1(c.incl)+'%':''}${c.speed?' · '+f1(c.speed)+' km/h':''}</span>${c.note?`<div class="tiny muted">${esc(c.note)}</div>`:''}</span><span style="white-space:nowrap"><b>${c.min??'–'} min</b>${c.bpm?' · '+c.bpm+' bpm':''} ${edit?`<button class="btn sm ghost" data-cedit="${esc(c.id)}">Editar</button>`:`<button class="btn sm ghost" data-cdel="${esc(c.id)}" aria-label="Apagar">✕</button>`}</span></div>`;
+}
 function cardioCard(t){
   const goal=S.cfg.cardioGoal||4, mon=monday(t), all=cardioList(), wk=all.filter(c=>monday(c.date)===mon), last=all[0]||{};
   const pf=S.cardioPrefill||{};
   const totMin=wk.reduce((a,c)=>a+(c.min||0),0), bpms=wk.filter(c=>c.bpm), avgB=bpms.length?Math.round(bpms.reduce((a,c)=>a+c.bpm,0)/bpms.length):null;
-  const li=c=>`<div class="li"><span>${fmtDL(c.date)}<span class="tiny muted"> · ${esc(c.kind||'Cardio')}${c.incl!=null?' · '+f1(c.incl)+'%':''}${c.speed!=null?' · '+f1(c.speed)+' km/h':''}</span>${c.note?`<div class="tiny muted">${esc(c.note)}</div>`:''}</span><span style="white-space:nowrap"><b>${c.min??'–'} min</b>${c.bpm?' · '+c.bpm+' bpm':''} <button class="btn sm ghost" data-cdel="${c.id}" aria-label="Apagar">✕</button></span></div>`;
   const form=S.cardioOpen?`<div class="cgrid" style="margin-top:4px">
     <label class="wide">Tipo<select id="ckind">${CARDIO_KINDS.map(k=>`<option ${k===(last.kind||CARDIO_KINDS[0])?'selected':''}>${k}</option>`).join('')}</select></label>
     <label>Tempo (min)<input id="cmin" inputmode="numeric" value="${pf.min??''}" placeholder="${last.min||40}"></label>
@@ -592,7 +594,7 @@ function cardioCard(t){
     <label>Observação<input id="cnote" placeholder="opcional"></label>
     ${pf.min!=null?`<div class="tiny muted wide">Valores do Apple Watch colados. Confira e salve.</div>`:''}<button class="btn primary wide" id="csave">Salvar cardio</button></div>`:`<div class="row" style="gap:8px"><button class="btn" id="copen" style="flex:1">Check-in de cardio</button><button class="btn" id="cpaste" style="flex:1">Colar do Apple Watch</button></div>`;
   return `<div class="card stack"><div class="row between"><div><div class="label">Cardio da semana</div><h3 style="margin:2px 0 0">${wk.length}/${goal}${wk.length>=goal?' ✓':''}</h3></div><div class="cdots" aria-hidden="true">${Array.from({length:Math.max(goal,wk.length)},(_,i)=>`<span class="${i<wk.length?'on':''}"></span>`).join('')}</div></div>
-  ${wk.length?`<div class="small muted">${totMin} min no total${avgB?' · BPM médio '+avgB:''}</div><div class="list">${wk.map(li).join('')}</div>`:''}
+  ${wk.length?`<div class="small muted">${totMin} min no total${avgB?' · BPM médio '+avgB:''}</div><div class="list">${wk.map(c=>cardioLi(c)).join('')}</div>`:''}
   ${form}</div>`;
 }
 function bindCardio(v){
@@ -608,6 +610,9 @@ function bindCardio(v){
     const c={date:$('#cdate').value||todayISO(),t:new Date().toTimeString().slice(0,5),kind:$('#ckind').value,min:Math.round(min),bpm:bpm==null?null:Math.round(bpm),incl:num($('#cincl').value),speed:num($('#cspeed').value),note:$('#cnote').value.trim()};
     try{await S.db.doc('cardio/c'+Date.now()).set(c);S.cardioOpen=false;S.cardioPrefill=null;toast('Cardio registrado')}catch(e){toast('Não salvou: '+(e.code||e.message))} route();
   };
+  bindCardioDel(v);
+}
+function bindCardioDel(v){
   v.querySelectorAll('[data-cdel]').forEach(b=>b.onclick=async()=>{ if(!confirm('Apagar este cardio?'))return; try{await S.db.doc('cardio/'+b.dataset.cdel).delete()}catch(e){toast('Não apagou')} route() });
 }
 function targetHTML(tg){
@@ -724,13 +729,66 @@ async function finishSession(){
 async function discardSession(){ const d=S.draft; clearTimeout(saveTimer); S.draft=null;S.editing=false; if(!d.editOf){try{await S.db.doc('sessions/'+d.id).delete()}catch(e){}} else {try{await S.db.doc('sessions/'+d.id).delete()}catch(e){} if(d.back) location.hash=d.back} route() }
 
 /* ---------- Histórico ---------- */
+/* ---------- histórico de cardio ---------- */
+const CMETRICS={min:'Minutos',n:'Sessões',bpm:'BPM médio'};
+const histSeg=()=>`<div class="seg"><button data-hm="treino" class="${S.histMode!=='cardio'?'on':''}">Musculação</button><button data-hm="cardio" class="${S.histMode==='cardio'?'on':''}">Cardio</button></div>`;
+function bindHistSeg(v){v.querySelectorAll('[data-hm]').forEach(b=>b.onclick=()=>{S.histMode=b.dataset.hm;S.cEdit=null;route()})}
+function cardioAgg(list){ const b=list.filter(c=>c.bpm); return {n:list.length,min:list.reduce((a,c)=>a+(c.min||0),0),bpm:b.length?Math.round(b.reduce((a,c)=>a+c.bpm,0)/b.length):null} }
+const fmtMin=m=>m<60?m+' min':Math.floor(m/60)+'h'+(m%60?String(m%60).padStart(2,'0'):'');
+function cardioEditForm(c){
+  const kinds=CARDIO_KINDS.includes(c.kind)||!c.kind?CARDIO_KINDS:[...CARDIO_KINDS,c.kind], val=x=>x!=null?f1(x):'';
+  return `<div class="cgrid" style="padding:10px 0;border-top:1px solid var(--line)">
+    <label class="wide">Tipo<select id="hkind">${kinds.map(k=>`<option ${k===c.kind?'selected':''}>${esc(k)}</option>`).join('')}</select></label>
+    <label>Tempo (min)<input id="hmin" inputmode="numeric" value="${c.min??''}"></label>
+    <label>BPM médio<input id="hbpm" inputmode="numeric" value="${c.bpm??''}"></label>
+    <label>Inclinação (%)<input id="hincl" inputmode="decimal" value="${val(c.incl)}"></label>
+    <label>Velocidade (km/h)<input id="hspeed" inputmode="decimal" value="${val(c.speed)}"></label>
+    <label>Data<input id="hdate" type="date" value="${c.date}"></label>
+    <label>Observação<input id="hnote" value="${esc(c.note)}" placeholder="opcional"></label>
+    <button class="btn primary wide" id="hsave">Salvar</button><button class="btn" id="hcancel">Cancelar</button><button class="btn danger" data-cdel="${esc(c.id)}">Apagar</button></div>`;
+}
+function barChart(pts,aria){ // weekly totals from zero, value on top of each bar
+  const W=360,H=170,pt=18,pb=22,slot=W/Math.max(pts.length,6),bw=Math.min(slot*.66,34),hi=Math.max(1,...pts.map(p=>p.v)),every=Math.ceil(pts.length/8);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}"><line class="grid" x1="0" x2="${W}" y1="${H-pb}" y2="${H-pb}"/>${pts.map((p,i)=>{const x=slot*(i+.5),h=p.v/hi*(H-pt-pb);
+    return `<rect x="${(x-bw/2).toFixed(1)}" y="${(H-pb-h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--accent)"><title>${fmtD(p.date)}: ${p.v}</title></rect><text x="${x.toFixed(1)}" y="${(H-pb-h-5).toFixed(1)}" text-anchor="middle">${p.v}</text>${(pts.length-1-i)%every===0?`<text x="${x.toFixed(1)}" y="${H-7}" text-anchor="middle">${fmtD(p.date)}</text>`:''}`}).join('')}</svg>`;
+}
+function viewCardioHist(v){
+  const all=cardioList(), goal=S.cfg.cardioGoal||4, m=S.cMetric||'min', thisW=monday(todayISO());
+  let h=`<div class="stack"><div class="row between"><h2>Histórico</h2>${all.length?`<span class="small muted">${all.length} cardios desde ${fmtD(all[all.length-1].date)}</span>`:''}</div>${histSeg()}`;
+  if(!all.length){v.innerHTML=h+'<div class="card empty">Nenhum cardio ainda. Registre na aba Treino, em Check-in de cardio.</div></div>';bindHistSeg(v);return}
+  const byW={}; all.forEach(c=>{const w=monday(c.date);(byW[w]=byW[w]||[]).push(c)});
+  const known=Object.keys(byW).sort(), end=known[known.length-1]>thisW?known[known.length-1]:thisW, weeks=[];
+  for(let w=known[0];w<=end;w=addDays(w,7)) weeks.push(w); // weeks without cardio count as zero
+  const tot=cardioAgg(all), pts=weeks.map(w=>({date:w,v:cardioAgg(byW[w]||[])[m]})).filter(p=>p.v!=null).slice(-20);
+  const full=weeks.filter(w=>w<thisW), hit=full.filter(w=>(byW[w]||[]).length>=goal).length;
+  h+=`<div class="kpis"><div class="kpi"><div class="label">Tempo total</div><div class="v">${fmtMin(tot.min)}</div></div><div class="kpi"><div class="label">BPM médio</div><div class="v">${tot.bpm??'–'}</div></div><div class="kpi"><div class="label">Meta ${goal}x</div><div class="v">${full.length?hit+'/'+full.length:'–'}</div><div class="tiny muted">semanas na meta</div></div></div>
+  <div class="card stack"><h3>Por semana</h3><div class="seg">${Object.entries(CMETRICS).map(([k,n])=>`<button data-cm="${k}" class="${m===k?'on':''}">${n}</button>`).join('')}</div>${m==='bpm'?lineChart(pts,{aria:'BPM médio de cardio por semana'}):barChart(pts,CMETRICS[m]+' de cardio por semana')}</div>`;
+  const lim=S.cLim||12, desc=weeks.slice().reverse();
+  for(const w of desc.slice(0,lim)){ const l=byW[w]||[], a=cardioAgg(l);
+    h+=`<div class="card wk"><div class="wkh"><b>Semana de ${fmtD(w)}</b><span class="small muted">${a.n}/${goal}${a.n>=goal?' ✓':''}${a.n?' · '+fmtMin(a.min)+(a.bpm?' · '+a.bpm+' bpm':''):''}</span></div>
+    ${l.length?`<div class="list">${l.map(c=>S.cEdit===c.id?cardioEditForm(c):cardioLi(c,true)).join('')}</div>`:'<div class="small muted">Sem cardio.</div>'}</div>`; }
+  if(desc.length>lim) h+=`<button class="btn" id="cmore">Mostrar mais semanas</button>`;
+  v.innerHTML=h+'</div>'; bindHistSeg(v); bindCardioDel(v);
+  v.querySelectorAll('[data-cm]').forEach(b=>b.onclick=()=>{S.cMetric=b.dataset.cm;route()});
+  v.querySelectorAll('[data-cedit]').forEach(b=>b.onclick=()=>{S.cEdit=b.dataset.cedit;route()});
+  const more=$('#cmore',v); if(more) more.onclick=()=>{S.cLim=lim+12;route()};
+  const cc=$('#hcancel',v); if(cc) cc.onclick=()=>{S.cEdit=null;route()};
+  const sv=$('#hsave',v); if(sv) sv.onclick=async()=>{
+    const min=num($('#hmin').value), bpm=num($('#hbpm').value), id=S.cEdit;
+    if(!min||min<=0||min>600){toast('Digite o tempo em minutos');return}
+    if(bpm!=null&&(bpm<40||bpm>230)){toast('BPM médio parece errado');return}
+    const c={...S.cardio[id],date:$('#hdate').value||S.cardio[id].date,kind:$('#hkind').value,min:Math.round(min),bpm:bpm==null?null:Math.round(bpm),incl:num($('#hincl').value),speed:num($('#hspeed').value),note:$('#hnote').value.trim()};
+    try{await S.db.doc('cardio/'+id).set(c);S.cEdit=null;toast('Cardio atualizado')}catch(e){toast('Não salvou: '+(e.code||e.message))} route();
+  };
+}
 function viewHist(v){
   S.editing=false;
+  if(S.histMode==='cardio') return viewCardioHist(v);
   const ss=sessionsCached().filter(s=>s.finished!==false);
-  if(!ss.length){v.innerHTML='<div class="card empty">Nenhum treino ainda. Para trazer seu histórico, vá em Ajustes › Importar backup.</div>';return}
+  if(!ss.length){v.innerHTML=`<div class="stack">${histSeg()}<div class="card empty">Nenhum treino ainda. Para trazer seu histórico, vá em Ajustes › Importar backup.</div></div>`;bindHistSeg(v);return}
   const byW={}; ss.forEach(s=>{(byW[wkOf(s)]=byW[wkOf(s)]||[]).push(s)});
   const weeks=Object.keys(byW).sort().reverse(); const lim=S.histLim||12;
-  let h=`<div class="stack"><div class="row between"><h2>Histórico</h2><span class="small muted">${ss.length} treinos desde ${fmtD(ss[ss.length-1].date)}</span></div>`;
+  let h=`<div class="stack"><div class="row between"><h2>Histórico</h2><span class="small muted">${ss.length} treinos desde ${fmtD(ss[ss.length-1].date)}</span></div>${histSeg()}`;
   for(const w of weeks.slice(0,lim)){ const wt=weekType(w);
     h+=`<div class="card wk"><div class="wkh"><div><span class="plate t-${wt}"></span><b>Semana de ${fmtD(w)}</b> <span class="small muted">· ${phaseOf(w)}</span></div>
     <select data-wk="${w}" aria-label="Tipo da semana">${Object.entries({ordinaria:'Ordinária',choque:'Choque',estabilizadora:'Estabilizadora',ordinaria2:'Ordinária (2ª)',deload:'Deload'}).map(([k,n])=>`<option value="${k}" ${k===wt?'selected':''}>${n}</option>`).join('')}</select></div>`;
@@ -740,7 +798,7 @@ function viewHist(v){
       <div class="row" style="padding:8px 0"><button class="btn sm" data-edit="${s.id}">Editar</button><button class="btn sm danger" data-del="${s.id}">Apagar</button></div></details>`; }
     h+='</div>'; }
   if(weeks.length>lim) h+=`<button class="btn" id="more">Mostrar mais semanas</button>`;
-  h+='</div>'; v.innerHTML=h;
+  h+='</div>'; v.innerHTML=h; bindHistSeg(v);
   v.querySelectorAll('details.sess').forEach(dt=>dt.ontoggle=()=>{if(dt.open)S.histOpen=dt.dataset.sid});
   v.querySelectorAll('[data-wk]').forEach(sel=>sel.onchange=()=>{const ov={...(S.cfg.weekOverrides||{})};ov[sel.dataset.wk]=sel.value;saveCfg({weekOverrides:ov})});
   const more=$('#more'); if(more) more.onclick=()=>{S.histLim=lim+12;route()};
